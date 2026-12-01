@@ -108,6 +108,7 @@ def inicijalizuj_tabele():
             profil_id INTEGER NOT NULL REFERENCES profil_korisnika(id),
             datum DATE NOT NULL,
             podaci JSONB NOT NULL,
+            status TEXT DEFAULT 'zavrseno',
             UNIQUE (profil_id, datum)
         )
     """)

@@ -6,6 +6,9 @@ const sekcijaPerioda = document.getElementById("sekcija-obracun-perioda");
 const datumOd = document.getElementById("datum-od");
 const datumDo = document.getElementById("datum-do");
 const porukaPerioda = document.getElementById("poruka-perioda");
+const sekcijaNacrta = document.getElementById("sekcija-nacrta-voznje");
+const listaNacrta = document.getElementById("lista-nacrta-voznje");
+const porukaNacrta = document.getElementById("poruka-nacrta-voznje");
 
 const naziviStavki = {
     kilometar: "Kilometar",
@@ -95,6 +98,54 @@ export function prikaziPregledPerioda() {
     sekcijaPerioda.hidden = false;
 }
 
+export async function ucitajNacrteUnosa() {
+    const token = tokenKorisnika();
+    if (!token) {
+        throw new Error("Prijavite se ponovo.");
+    }
+
+    const odgovor = await fetch("/unosi_u_toku", {
+        headers: { "Authorization": `Bearer ${token}` }
+    });
+    const rezultat = await odgovor.json().catch(() => ({}));
+    if (!odgovor.ok) {
+        throw new Error(rezultat.detail || "Nedovršene vožnje nisu učitane.");
+    }
+    if (!Array.isArray(rezultat.lista)) {
+        throw new Error("Server nije vratio ispravnu listu nedovršenih vožnji.");
+    }
+
+    listaNacrta.replaceChildren();
+    for (const nacrt of rezultat.lista) {
+        if (
+            typeof nacrt.datum !== "string" ||
+            !Number.isInteger(Number(nacrt.kilometar_pocetni))
+        ) {
+            throw new Error("Server je vratio neispravan nacrt vožnje.");
+        }
+
+        const stavka = document.createElement("li");
+        const opis = document.createElement("span");
+        const dugme = document.createElement("button");
+        stavka.className = "stavka-nacrta-voznje";
+        opis.textContent =
+            `${formatirajDatum(nacrt.datum)} — početno stanje: ${Number(nacrt.kilometar_pocetni).toLocaleString("sr-RS")} km`;
+        dugme.type = "button";
+        dugme.className = "dugme-sekundarno";
+        dugme.textContent = "Završi unos";
+        dugme.addEventListener("click", () => {
+            document.dispatchEvent(new CustomEvent("zavrsi-nacrt-voznje", {
+                detail: { datum: nacrt.datum }
+            }));
+        });
+        stavka.append(opis, dugme);
+        listaNacrta.append(stavka);
+    }
+
+    porukaNacrta.textContent = "";
+    sekcijaNacrta.hidden = rezultat.lista.length === 0;
+}
+
 export async function inicijalizujPregled() {
     const token = tokenKorisnika();
     if (!token) {
@@ -118,11 +169,17 @@ export async function inicijalizujPregled() {
 
     const ucitavanje = await Promise.allSettled([
         profilZahtjev,
-        ucitajObracunZaPeriod(tekuciMjesec.od, tekuciMjesec.do)
+        ucitajObracunZaPeriod(tekuciMjesec.od, tekuciMjesec.do),
+        ucitajNacrteUnosa()
     ]);
 
     if (ucitavanje[0].status === "rejected") {
         porukaPerioda.textContent = `Greška: ${ucitavanje[0].reason.message || "Podaci profila nisu učitani."}`;
+    }
+    if (ucitavanje[2].status === "rejected") {
+        sekcijaNacrta.hidden = false;
+        porukaNacrta.textContent =
+            `Greška: ${ucitavanje[2].reason.message || "Nedovršene vožnje nisu učitane."}`;
     }
 }
 
@@ -204,7 +261,21 @@ function prikaziObracun(rezultat) {
             elementStavke.dataset.stavka = stavka;
             tackaStavke.className = "oznaka-stavke-tacka";
             tackaStavke.setAttribute("aria-hidden", "true");
-            tekstStavke.textContent = `${naziviStavki[stavka] || stavka}: ${formatirajIznos(iznos)}`;
+            if (
+                stavka === "kilometar" &&
+                Number.isFinite(Number(dnevniObracun.kilometri)) &&
+                Number.isFinite(Number(dnevniObracun.cijena_kilometra))
+            ) {
+                const kilometri = Number(dnevniObracun.kilometri).toLocaleString("sr-RS");
+                const cijenaKilometra = Number(dnevniObracun.cijena_kilometra).toLocaleString("sr-RS", {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 6
+                });
+                tekstStavke.textContent =
+                    `Kilometar: ${kilometri} km x ${cijenaKilometra} €/km = ${formatirajIznos(iznos)}`;
+            } else {
+                tekstStavke.textContent = `${naziviStavki[stavka] || stavka}: ${formatirajIznos(iznos)}`;
+            }
             elementStavke.append(tackaStavke, tekstStavke);
             listaStavki.append(elementStavke);
         }

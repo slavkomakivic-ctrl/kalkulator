@@ -1,5 +1,5 @@
-import { inicijalizujPregled, prikaziPregledPerioda } from "./period.js?v=11";
-import "./unos.js?v=10";
+import { inicijalizujPregled, prikaziPregledPerioda } from "./period.js?v=14";
+import "./unos.js?v=13";
 
 const sekcijaPrijave = document.getElementById("sekcija-prijava");
 const sekcijaRegistracije = document.getElementById("registracija");

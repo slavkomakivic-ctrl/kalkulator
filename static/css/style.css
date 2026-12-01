@@ -1033,6 +1033,33 @@ button.dugme-sekundarno {
   list-style: none;
 }
 
+.sekcija-nacrta-voznje {
+  margin-bottom: 1.5rem;
+}
+
+.lista-nacrta-voznje {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0 1.3rem 1.3rem;
+  list-style: none;
+}
+
+.stavka-nacrta-voznje {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.75rem;
+  background: #f8fafc;
+}
+
+.stavka-nacrta-voznje p {
+  margin: 0.15rem 0;
+}
+
 .oznaka-stavke {
   display: inline-flex;
   max-width: 100%;
@@ -1313,6 +1340,15 @@ button.dugme-sekundarno {
 }
 
 @media (max-width: 700px) {
+  .stavka-nacrta-voznje {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .stavka-nacrta-voznje .dugme-sekundarno {
+    width: 100%;
+  }
+
   main {
     width: min(100% - 1.25rem, 1180px);
     padding-top: 1rem;

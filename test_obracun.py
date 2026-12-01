@@ -143,6 +143,49 @@ def test_period_s_jednim_radnim_danom(klijent, monkeypatch):
     assert r.json()["ukupni_zbir"] == pytest.approx(165)   # 20 + 100 + 45
     assert r.json()["odgovor"][0]["vrsta_dana"] == "radni"
 
+def test_period_vraca_kilometre_i_cijenu_za_prikaz_formule(klijent, monkeypatch):
+    podaci = {"vrsta_dana": "radni", "unos": {"kilometar": 105}}
+    cijene = {"kilometar": 0.2}
+    postavi(monkeypatch, LazniKursor(
+        svi=[[(date(2026, 11, 12), podaci)]],
+        jedan=[(podaci,), (cijene,)],
+    ))
+
+    odgovor = klijent.get("/obracun_za_period?od=2026-11-12&do=2026-11-12")
+
+    assert odgovor.status_code == 200
+    dnevni_unos = odgovor.json()["odgovor"][0]
+    assert dnevni_unos["kilometri"] == 105
+    assert dnevni_unos["cijena_kilometra"] == 0.2
+    assert dnevni_unos["iznos"]["kilometar"] == pytest.approx(21)
+
+
+def test_period_ne_ukljucuje_nedovrsenu_voznju(klijent, monkeypatch):
+    zavrsen = {"vrsta_dana": "radni", "unos": {"kilometar": 100}}
+    nacrt = {"vrsta_dana": "radni", "unos": {"kilometar_pocetni": 500}}
+    postavi(monkeypatch, LazniKursor(
+        svi=[[
+            (date(2026, 11, 12), zavrsen),
+            (date(2026, 11, 13), nacrt),
+        ]],
+        jedan=[(zavrsen,), ({"kilometar": 0.2},)],
+    ))
+
+    odgovor = klijent.get("/obracun_za_period?od=2026-11-01&do=2026-11-30")
+
+    assert odgovor.status_code == 200
+    assert [red["datum"] for red in odgovor.json()["odgovor"]] == ["2026-11-12"]
+
+
+def test_dnevni_obracun_odbijanacrt(klijent, monkeypatch):
+    nacrt = {"vrsta_dana": "radni", "unos": {"kilometar_pocetni": 500}}
+    postavi(monkeypatch, LazniKursor(jedan=[(nacrt,)]))
+
+    odgovor = klijent.get("/obracun_za_dan/2026-11-12")
+
+    assert odgovor.status_code == 409
+
+
 def test_godisnji_uzima_cijenu_godisnjeg():
     iznosi, ukupno = modul.kalkulacija_za_dan({"vrsta_dana": "godisnji"}, {"godisnji": 50})
     assert ukupno == 50

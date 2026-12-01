@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Kalkulator za vozača</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=26">
+  <link rel="stylesheet" href="/static/css/style.css?v=27">
 </head>
 
 <body class="auth-mode">
@@ -269,6 +269,17 @@
         </div>
       </header>
 
+      <section id="sekcija-nacrta-voznje" class="dashboard-panel sekcija-nacrta-voznje" hidden>
+        <div class="tabela-naslov">
+          <div>
+            <h2>Nedovršene vožnje</h2>
+            <p>Sačuvana početna kilometraža čeka završni unos.</p>
+          </div>
+        </div>
+        <ul id="lista-nacrta-voznje" class="lista-nacrta-voznje"></ul>
+        <p id="poruka-nacrta-voznje" class="poruka-perioda" role="status"></p>
+      </section>
+
       <section class="dashboard-kartice" aria-label="Statistika za izabrani period">
         <article class="dashboard-kartica">
           <div>
@@ -418,6 +429,7 @@
           <div data-unos-opcija="kilometar" hidden>
             <label for="kilometri-pocetni">Početni kilometri</label>
             <input type="number" id="kilometri-pocetni" min="0" step="1" data-kilometri-pocetni>
+            <p id="poruka-pocetnih-kilometara" role="status"></p>
             <label for="kilometri-zavrsni">Završni kilometri</label>
             <input type="number" id="kilometri-zavrsni" min="0" step="1" data-kilometri-zavrsni>
             <p>Pređena razdaljina: <output id="razlika-kilometara">0</output> km</p>
@@ -458,8 +470,11 @@
           </div>
         </fieldset>
         <p id="napomena-kilometara-izmjena" hidden>
-          Sačuvana je samo razlika kilometara; početak je postavljen na 0. Unesite stvarne vrijednosti ako želite korigovati kilometražu.
+          Ovaj stariji unos ne sadrži početne i završne kilometre. Unesite stvarne vrijednosti prije pregleda izmjene.
         </p>
+        <button type="button" id="dugme-sacuvaj-pocetak" class="dugme-sekundarno" hidden>
+          Sačuvaj početne kilometre
+        </button>
         <button type="submit" id="dugme-pregled-unosa">OK</button>
         <button type="button" id="dugme-odustani-unosa">Odustani</button>
         <p id="poruka-unosa" role="status"></p>
@@ -489,5 +504,5 @@
     <span>Sistem za praćenje plate vozača kamiona</span>
   </footer>
 
-  <script type="module" src="/static/js/script.js?v=23"></script>
+  <script type="module" src="/static/js/script.js?v=26"></script>
 </body>

@@ -1,8 +1,9 @@
 import {
     formatirajIznos,
     prikaziPregledPerioda,
-    ucitajObracunZaPeriod
-} from "./period.js?v=10";
+    ucitajObracunZaPeriod,
+    ucitajNacrteUnosa
+} from "./period.js?v=14";
 
 const sekcijaPerioda = document.getElementById("sekcija-obracun-perioda");
 const sekcijaUnosa = document.getElementById("sekcija-unos");
@@ -18,12 +19,16 @@ const dijalogPregleda = document.getElementById("dijalog-pregled-unosa");
 const sadrzajPregleda = document.getElementById("sadrzaj-pregleda-unosa");
 const porukaPotvrde = document.getElementById("poruka-potvrde-unosa");
 const dugmePotvrdi = document.getElementById("dugme-potvrdi-unos");
+const dugmeSacuvajPocetak = document.getElementById("dugme-sacuvaj-pocetak");
 const listaTura = document.getElementById("lista-tura");
 
 let konfiguracije = [];
 let konfiguracijaZaDatum = null;
 let unosNaPotvrdi = null;
 let datumUnosaZaIzmjenu = null;
+let datumNacrtaZaZavrsetak = null;
+let pocetniKilometriRucnoUneseni = false;
+let redniBrojZahtjevaKilometara = 0;
 
 function danasnjiDatum() {
     const danas = new Date();
@@ -114,6 +119,12 @@ function resetujTure() {
 function postaviVrstuDana() {
     const odabranaVrsta = formaUnosa.querySelector('input[name="vrsta-dana"]:checked').value;
     poljeRadnogDana.hidden = odabranaVrsta !== "radni";
+    dugmeSacuvajPocetak.hidden = Boolean(
+        datumUnosaZaIzmjenu ||
+        odabranaVrsta !== "radni" ||
+        !konfiguracijaZaDatum ||
+        !Object.hasOwn(konfiguracijaZaDatum.cijene, "kilometar")
+    );
 }
 
 function sakrijOpcijeBezKonfiguracije() {
@@ -147,6 +158,7 @@ function odaberiKonfiguracijuZaDatum() {
 
     if (!konfiguracijaZaDatum) {
         porukaKonfiguracije.textContent = "Za ovaj datum ne postoji važeća konfiguracija cijena.";
+        dugmeSacuvajPocetak.hidden = true;
         sakrijOpcijeBezKonfiguracije();
         document.getElementById("izbor-vrste-dana").disabled = true;
         document.getElementById("dugme-pregled-unosa").disabled = true;
@@ -210,6 +222,62 @@ function odaberiKonfiguracijuZaDatum() {
     azurirajRazlikuKilometara();
 }
 
+async function ucitajPredlozenePocetneKilometre() {
+    const pocetni = document.getElementById("kilometri-pocetni");
+    const poruka = document.getElementById("poruka-pocetnih-kilometara");
+    const redniBrojZahtjeva = ++redniBrojZahtjevaKilometara;
+
+    poruka.textContent = "";
+    if (
+        datumUnosaZaIzmjenu ||
+        !konfiguracijaZaDatum ||
+        !Object.hasOwn(konfiguracijaZaDatum.cijene, "kilometar")
+    ) {
+        return;
+    }
+
+    const token = localStorage.getItem("token");
+    if (!token) {
+        poruka.textContent = "Prijavite se ponovo da biste učitali prethodnu kilometražu.";
+        return;
+    }
+
+    try {
+        const parametri = new URLSearchParams({ prije_datuma: poljeDatuma.value });
+        const odgovor = await fetch(`/zadnji-zavrsni-kilometri?${parametri}`, {
+            headers: { "Authorization": `Bearer ${token}` }
+        });
+        const rezultat = await odgovor.json().catch(() => ({}));
+        if (!odgovor.ok) {
+            throw new Error(rezultat.detail || "Prethodna kilometraža nije učitana.");
+        }
+        if (
+            rezultat.kilometar_zavrsni !== null &&
+            !Number.isInteger(Number(rezultat.kilometar_zavrsni))
+        ) {
+            throw new Error("Server nije vratio ispravnu završnu kilometražu.");
+        }
+        if (redniBrojZahtjeva !== redniBrojZahtjevaKilometara || pocetniKilometriRucnoUneseni) {
+            return;
+        }
+
+        if (rezultat.kilometar_zavrsni === null) {
+            pocetni.value = "";
+            poruka.textContent = "Nema ranijeg završnog očitanja; unesite početne kilometre ručno.";
+        } else {
+            pocetni.value = String(Number(rezultat.kilometar_zavrsni));
+            poruka.textContent =
+                `Predloženo prethodno završno stanje: ${Number(rezultat.kilometar_zavrsni).toLocaleString("sr-RS")} km.`;
+        }
+        azurirajRazlikuKilometara();
+    } catch (greska) {
+        if (redniBrojZahtjeva === redniBrojZahtjevaKilometara) {
+            poruka.textContent =
+                `Greška pri učitavanju prethodnih kilometara: ${greska.message || "pokušajte ponovo."}`;
+        }
+    }
+}
+
 async function ucitajKonfiguracije() {
     const token = localStorage.getItem("token");
     if (!token) {
@@ -244,9 +312,12 @@ function prikaziPar(parent, naziv, vrijednost, novcaniIznos = false) {
 function prikaziPregled(pregled, kilometri) {
     sadrzajPregleda.replaceChildren();
     prikaziPar(sadrzajPregleda, "Datum", pregled.datum);
-    document.getElementById("naslov-pregleda-unosa").textContent =
-        datumUnosaZaIzmjenu ? "Provjerite izmjenu unosa" : "Provjerite unete podatke";
-    dugmePotvrdi.textContent = datumUnosaZaIzmjenu ? "Sačuvaj izmjenu" : "Potvrdi unos";
+    document.getElementById("naslov-pregleda-unosa").textContent = datumNacrtaZaZavrsetak
+        ? "Provjerite završetak vožnje"
+        : datumUnosaZaIzmjenu ? "Provjerite izmjenu unosa" : "Provjerite unete podatke";
+    dugmePotvrdi.textContent = datumNacrtaZaZavrsetak
+        ? "Završi unos"
+        : datumUnosaZaIzmjenu ? "Sačuvaj izmjenu" : "Potvrdi unos";
 
     const naziviDana = {
         radni: "Radni dan",
@@ -268,7 +339,7 @@ function prikaziPregled(pregled, kilometri) {
     for (const [opcija, naziv] of [
         ["cekanje", "Sati čekanja"],
         ["stranka", "Broj stranaka"],
-        ["bonus", "Količina bonusa"]
+        ["bonus", "Dodaci"]
     ]) {
         if (Object.hasOwn(podaci, opcija)) {
             prikaziPar(sadrzajPregleda, naziv, podaci[opcija]);
@@ -300,6 +371,8 @@ function napraviPodatkeZaSlanje() {
             throw new Error("Završni kilometri moraju biti veći ili jednaki početnim.");
         }
         podaci.unos.kilometar = zavrsni - pocetni;
+        podaci.unos.kilometar_pocetni = pocetni;
+        podaci.unos.kilometar_zavrsni = zavrsni;
         kilometri = { pocetni, zavrsni };
     }
 
@@ -310,9 +383,10 @@ function napraviPodatkeZaSlanje() {
         }
         const checkbox = wrapper.querySelector(`[data-opcija-ukljuci="${opcija}"]`);
         if (checkbox.checked) {
-            podaci.unos[opcija] = wrapper.querySelector(`[data-vrijednost-opcije="${opcija}"]`).valueAsNumber;
-        } else if (opcija === "bonus") {
-            podaci.unos.bonus = 0;
+            const vrijednost = wrapper.querySelector(`[data-vrijednost-opcije="${opcija}"]`).valueAsNumber;
+            if (opcija !== "bonus" || vrijednost > 0) {
+                podaci.unos[opcija] = vrijednost;
+            }
         }
     }
 
@@ -363,6 +437,66 @@ async function posaljiZaPregled(podaci, kilometri) {
     }
 }
 
+async function sacuvajPocetakVoznje() {
+    const pocetni = document.getElementById("kilometri-pocetni");
+    if (
+        !konfiguracijaZaDatum ||
+        !Object.hasOwn(konfiguracijaZaDatum.cijene, "kilometar") ||
+        formaUnosa.querySelector('input[name="vrsta-dana"]:checked').value !== "radni"
+    ) {
+        porukaUnosa.textContent = "Početak vožnje nije dostupan za odabranu konfiguraciju.";
+        return;
+    }
+    if (!poljeDatuma.reportValidity() || !pocetni.reportValidity()) {
+        return;
+    }
+
+    const token = localStorage.getItem("token");
+    if (!token) {
+        porukaUnosa.textContent = "Prijavite se ponovo.";
+        return;
+    }
+
+    dugmeSacuvajPocetak.disabled = true;
+    porukaUnosa.textContent = "Čuvam početno stanje...";
+    try {
+        const odgovor = await fetch("/unos/pocetak", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "Authorization": `Bearer ${token}`
+            },
+            body: JSON.stringify({
+                datum: poljeDatuma.value,
+                kilometar_pocetni: pocetni.valueAsNumber
+            })
+        });
+        const rezultat = await odgovor.json().catch(() => ({}));
+        if (!odgovor.ok) {
+            throw new Error(rezultat.detail || "Početno stanje nije sačuvano.");
+        }
+
+        datumUnosaZaIzmjenu = null;
+        datumNacrtaZaZavrsetak = null;
+        pocetni.readOnly = false;
+        poljeDatuma.disabled = false;
+        sekcijaUnosa.hidden = true;
+        prikaziPregledPerioda();
+        try {
+            await ucitajNacrteUnosa();
+        } catch (greska) {
+            document.getElementById("sekcija-nacrta-voznje").hidden = false;
+            document.getElementById("poruka-nacrta-voznje").textContent =
+                `Greška: ${greska.message || "Nedovršene vožnje nisu učitane."}`;
+        }
+        document.getElementById("poruka-perioda").textContent = rezultat.poruka || "Početno stanje je sačuvano.";
+    } catch (greska) {
+        porukaUnosa.textContent = `Greška: ${greska.message || "Početno stanje nije sačuvano."}`;
+    } finally {
+        dugmeSacuvajPocetak.disabled = false;
+    }
+}
+
 async function sacuvajUnos() {
     if (!unosNaPotvrdi) {
         porukaPotvrde.textContent = "Nema podataka za čuvanje.";
@@ -377,11 +511,13 @@ async function sacuvajUnos() {
     porukaPotvrde.textContent = "Čuvam unos...";
     dugmePotvrdi.disabled = true;
     try {
-        const putanja = datumUnosaZaIzmjenu
-            ? `/unos/${encodeURIComponent(datumUnosaZaIzmjenu)}`
+        const putanja = datumNacrtaZaZavrsetak
+            ? `/unos/${encodeURIComponent(datumNacrtaZaZavrsetak)}/zavrsi`
+            : datumUnosaZaIzmjenu
+                ? `/unos/${encodeURIComponent(datumUnosaZaIzmjenu)}`
             : "/unos";
         const odgovor = await fetch(putanja, {
-            method: datumUnosaZaIzmjenu ? "PUT" : "POST",
+            method: datumNacrtaZaZavrsetak || datumUnosaZaIzmjenu ? "PUT" : "POST",
             headers: {
                 "Content-Type": "application/json",
                 "Authorization": `Bearer ${token}`
@@ -399,12 +535,21 @@ async function sacuvajUnos() {
         dijalogPregleda.close();
         unosNaPotvrdi = null;
         datumUnosaZaIzmjenu = null;
+        datumNacrtaZaZavrsetak = null;
+        document.getElementById("kilometri-pocetni").readOnly = false;
         poljeDatuma.disabled = false;
         document.getElementById("napomena-kilometara-izmjena").hidden = true;
         document.getElementById("datum-od").value = datum;
         document.getElementById("datum-do").value = datum;
         document.querySelectorAll(".dugme-period").forEach((dugme) => dugme.classList.remove("aktivan"));
         prikaziPregledPerioda();
+        try {
+            await ucitajNacrteUnosa();
+        } catch (greska) {
+            document.getElementById("sekcija-nacrta-voznje").hidden = false;
+            document.getElementById("poruka-nacrta-voznje").textContent =
+                `Greška: ${greska.message || "Nedovršene vožnje nisu učitane."}`;
+        }
         const prikazUspio = await ucitajObracunZaPeriod(datum, datum);
         if (!prikazUspio) {
             document.getElementById("poruka-perioda").textContent =
@@ -419,10 +564,13 @@ async function sacuvajUnos() {
 
 async function otvoriFormuUnosa() {
     datumUnosaZaIzmjenu = null;
+    datumNacrtaZaZavrsetak = null;
+    pocetniKilometriRucnoUneseni = false;
     sekcijaPerioda.hidden = true;
     sekcijaUnosa.hidden = false;
     sekcijaUnosa.querySelector("h1").textContent = "Unos novog podatka";
     formaUnosa.reset();
+    document.getElementById("kilometri-pocetni").readOnly = false;
     poljeDatuma.disabled = false;
     poljeDatuma.value = danasnjiDatum();
     resetujTure();
@@ -434,6 +582,7 @@ async function otvoriFormuUnosa() {
     try {
         await ucitajKonfiguracije();
         odaberiKonfiguracijuZaDatum();
+        await ucitajPredlozenePocetneKilometre();
         poljeDatuma.focus();
     } catch (greska) {
         konfiguracije = [];
@@ -444,17 +593,21 @@ async function otvoriFormuUnosa() {
     }
 }
 
-async function otvoriFormuZaIzmjenu(datum) {
+async function otvoriFormuZaIzmjenu(datum, nacrt = false) {
     sekcijaPerioda.hidden = true;
     sekcijaUnosa.hidden = false;
-    sekcijaUnosa.querySelector("h1").textContent = "Izmjena unosa";
+    sekcijaUnosa.querySelector("h1").textContent = nacrt ? "Završi unos vožnje" : "Izmjena unosa";
     datumUnosaZaIzmjenu = datum;
+    datumNacrtaZaZavrsetak = nacrt ? datum : null;
+    pocetniKilometriRucnoUneseni = false;
     formaUnosa.reset();
+    document.getElementById("kilometri-pocetni").readOnly = false;
     poljeDatuma.value = datum;
     poljeDatuma.disabled = true;
     resetujTure();
     document.getElementById("napomena-kilometara-izmjena").hidden = true;
-    document.getElementById("dugme-pregled-unosa").textContent = "Pregled izmjene";
+    document.getElementById("dugme-pregled-unosa").textContent =
+        nacrt ? "Pregled završetka" : "Pregled izmjene";
     document.getElementById("dugme-pregled-unosa").disabled = true;
     porukaUnosa.textContent = "";
 
@@ -478,8 +631,14 @@ async function otvoriFormuZaIzmjenu(datum) {
         }
 
         popuniFormuZaIzmjenu(rezultat.lista[0].podaci);
+        if (nacrt) {
+            document.getElementById("kilometri-pocetni").readOnly = true;
+            document.getElementById("kilometri-zavrsni").focus();
+        }
         document.getElementById("dugme-pregled-unosa").disabled = false;
-        document.getElementById("dugme-pregled-unosa").focus();
+        if (!nacrt) {
+            document.getElementById("dugme-pregled-unosa").focus();
+        }
     } catch (greska) {
         document.getElementById("dugme-pregled-unosa").disabled = true;
         porukaUnosa.textContent = `Greška: ${greska.message || "Unos nije učitan."}`;
@@ -511,13 +670,26 @@ function popuniFormuZaIzmjenu(podaci) {
         formaUnosa.querySelector(`[data-vrijednost-opcije="${opcija}"]`).value = unos[opcija];
     }
 
-    if (Object.hasOwn(unos, "kilometar")) {
+    if (
+        Object.hasOwn(unos, "kilometar") ||
+        Object.hasOwn(unos, "kilometar_pocetni") ||
+        Object.hasOwn(unos, "kilometar_zavrsni")
+    ) {
         if (formaUnosa.querySelector('[data-unos-opcija="kilometar"]').hidden) {
             throw new Error("Kilometraža nije dostupna u konfiguraciji za ovaj datum.");
         }
-        document.getElementById("kilometri-pocetni").value = "0";
-        document.getElementById("kilometri-zavrsni").value = String(unos.kilometar);
-        document.getElementById("napomena-kilometara-izmjena").hidden = false;
+        const pocetni = unos.kilometar_pocetni;
+        const zavrsni = unos.kilometar_zavrsni;
+        if (Number.isInteger(pocetni) && Number.isInteger(zavrsni) && zavrsni >= pocetni) {
+            document.getElementById("kilometri-pocetni").value = String(pocetni);
+            document.getElementById("kilometri-zavrsni").value = String(zavrsni);
+        } else if (Number.isInteger(pocetni) && zavrsni === undefined) {
+            document.getElementById("kilometri-pocetni").value = String(pocetni);
+        } else if (pocetni === undefined && zavrsni === undefined && Object.hasOwn(unos, "kilometar")) {
+            document.getElementById("napomena-kilometara-izmjena").hidden = false;
+        } else {
+            throw new Error("Sačuvani unos ima neispravne početne ili završne kilometre.");
+        }
         azurirajRazlikuKilometara();
     }
 
@@ -540,6 +712,9 @@ document.getElementById("dugme-novi-unos").addEventListener("click", otvoriFormu
 document.addEventListener("izmijeni-dnevni-unos", (dogadjaj) => {
     otvoriFormuZaIzmjenu(dogadjaj.detail.datum);
 });
+document.addEventListener("zavrsi-nacrt-voznje", (dogadjaj) => {
+    otvoriFormuZaIzmjenu(dogadjaj.detail.datum, true);
+});
 
 document.getElementById("dugme-odustani-unosa").addEventListener("click", () => {
     if (dijalogPregleda.open) {
@@ -547,11 +722,19 @@ document.getElementById("dugme-odustani-unosa").addEventListener("click", () => 
     }
     unosNaPotvrdi = null;
     datumUnosaZaIzmjenu = null;
+    datumNacrtaZaZavrsetak = null;
+    pocetniKilometriRucnoUneseni = false;
+    document.getElementById("kilometri-pocetni").readOnly = false;
     poljeDatuma.disabled = false;
     prikaziPregledPerioda();
 });
 
-poljeDatuma.addEventListener("change", odaberiKonfiguracijuZaDatum);
+poljeDatuma.addEventListener("change", () => {
+    odaberiKonfiguracijuZaDatum();
+    pocetniKilometriRucnoUneseni = false;
+    document.getElementById("kilometri-pocetni").value = "";
+    void ucitajPredlozenePocetneKilometre();
+});
 radioVrsteDana.forEach((radio) => radio.addEventListener("change", postaviVrstuDana));
 
 for (const opcija of ["cekanje", "stranka", "bonus"]) {
@@ -560,7 +743,10 @@ for (const opcija of ["cekanje", "stranka", "bonus"]) {
     });
 }
 
-document.getElementById("kilometri-pocetni").addEventListener("input", azurirajRazlikuKilometara);
+document.getElementById("kilometri-pocetni").addEventListener("input", () => {
+    pocetniKilometriRucnoUneseni = true;
+    azurirajRazlikuKilometara();
+});
 document.getElementById("kilometri-zavrsni").addEventListener("input", azurirajRazlikuKilometara);
 document.getElementById("dugme-dodaj-turu").addEventListener("click", () => {
     listaTura.append(napraviTuru(listaTura.children.length + 1));
@@ -570,6 +756,7 @@ document.getElementById("dugme-izmeni-unos").addEventListener("click", () => {
     dijalogPregleda.close();
 });
 dugmePotvrdi.addEventListener("click", sacuvajUnos);
+dugmeSacuvajPocetak.addEventListener("click", sacuvajPocetakVoznje);
 
 formaUnosa.addEventListener("submit", async (dogadjaj) => {
     dogadjaj.preventDefault();

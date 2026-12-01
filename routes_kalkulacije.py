@@ -3,7 +3,7 @@ from datetime import date
 
 from fastapi import APIRouter, HTTPException, Query, Depends
 from database import kursor, konekcija
-from models import Opcija
+from models import Opcija, je_nacrt_unosa
 from auth_dependency import trenutni_profil
 
 router = APIRouter()
@@ -98,6 +98,8 @@ def obracun_za_dan(profil_id, datum):
     if red is None:
         raise HTTPException(status_code=404, detail="Nema unosa podataka za taj datum")
     podaci = red[0]
+    if je_nacrt_unosa(podaci):
+        raise HTTPException(status_code=409, detail="Unos za taj dan još nije završen.")
 
     kursor.execute("""
         SELECT cijene FROM konfiguracija
@@ -110,13 +112,19 @@ def obracun_za_dan(profil_id, datum):
     cijene = red[0]
 
     iznos, ukupno = kalkulacija_za_dan(podaci, cijene)
-    return iznos, ukupno
+    detalji_kilometraze = {}
+    if "kilometar" in iznos:
+        detalji_kilometraze = {
+            "kilometri": podaci.get("unos", {}).get("kilometar"),
+            "cijena_kilometra": cijene["kilometar"],
+        }
+    return iznos, ukupno, detalji_kilometraze
 
 @router.get("/obracun_za_dan/{datum}")
 def obracun(datum: str, profil_id: int = Depends(trenutni_profil)):
     try:
-        iznos, ukupno = obracun_za_dan(profil_id, datum)  
-        return {"iznosi": iznos, "ukupno": ukupno}  
+        iznos, ukupno, detalji_kilometraze = obracun_za_dan(profil_id, datum)
+        return {"iznosi": iznos, "ukupno": ukupno, **detalji_kilometraze}
     except HTTPException:
             raise
     except Exception as e:
@@ -136,9 +144,12 @@ def obracun_za_period(
         kursor.execute("""
             SELECT datum, podaci from kalkulacija
             WHERE profil_id = %s AND datum >= %s AND datum <= %s
-            ORDER BY datum ASC
+            ORDER BY datum DESC
         """, (profil_id, od, do))
-        redovi = kursor.fetchall()
+        redovi = [
+            red for red in kursor.fetchall()
+            if not je_nacrt_unosa(red[1])
+        ]
         fiksni_iznos = fiksni_iznos_za_mjesece(
             profil_id, puni_mjeseci_u_periodu(od, do)
         )
@@ -147,12 +158,13 @@ def obracun_za_period(
 
         odgovor = []
         for datum, podaci in redovi:
-            iznos, ukupno = obracun_za_dan(profil_id, datum)
+            iznos, ukupno, detalji_kilometraze = obracun_za_dan(profil_id, datum)
             odgovor.append({
                 "datum": datum,
                 "vrsta_dana": podaci.get("vrsta_dana", "radni"),
                 "iznos": iznos,
                 "ukupno": ukupno,
+                **detalji_kilometraze,
             })
 
         ukupni_iznos = sum(o["ukupno"] for o in odgovor) + fiksni_iznos

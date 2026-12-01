@@ -3,3 +3,6 @@ __pycache__/
 .env 
 docker-compose.override.yml 
 .vscode/
+ZA_URADITI.txt
+mobile/
+.idea/

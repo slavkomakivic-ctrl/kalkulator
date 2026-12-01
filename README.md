@@ -9,6 +9,7 @@ Web aplikacija za vozače kamiona za evidenciju dnevnih aktivnosti i pregled obr
 - Profil korisnika sa imenom i prezimenom.
 - Konfiguracija cijena i načina obračuna koji važe od izabranog datuma.
 - Evidencija radnih dana, godišnjeg odmora i bolovanja.
+- Čuvanje početnih kilometara i naknadno završavanje unosa vožnje, uz prijedlog početnog stanja iz prethodne završene vožnje.
 - Unos kilometraže, dnevnica, procenata od tura, čekanja, stranaka i dodataka.
 - Izmjena i brisanje dnevnih unosa.
 - Pregled obračuna i statistike za izabrani period.
